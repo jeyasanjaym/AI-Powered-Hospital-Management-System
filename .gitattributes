@@ -1,0 +1,5 @@
+*.sql linguist-language=SQL
+*.php linguist-language=PHP
+*.css linguist-language=CSS
+*.js linguist-language=JavaScript
+*.html linguist-language=HTML

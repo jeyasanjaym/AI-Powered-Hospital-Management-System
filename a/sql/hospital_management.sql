@@ -225,3 +225,139 @@ INSERT INTO patientinfodetails (fullName, email, phone, address, dob, insuranceT
 
 INSERT INTO insurance_claims (application_id, claim_amount, claim_date, diagnosis, claim_status) VALUES
     (1, 12500.00, '2026-01-21', 'Cardiology consultation and tests', 'Paid');
+
+-- ---------------------------------------------------------------------------
+-- Stored procedures, functions, and triggers
+-- ---------------------------------------------------------------------------
+DELIMITER $$
+
+CREATE PROCEDURE register_patient (
+    IN p_full_name VARCHAR(120),
+    IN p_email VARCHAR(120),
+    IN p_phone VARCHAR(20),
+    IN p_address VARCHAR(255),
+    IN p_city VARCHAR(80),
+    IN p_state VARCHAR(80)
+)
+BEGIN
+    INSERT INTO registrations_info (full_name, email, phone_number, address, city, state)
+    VALUES (p_full_name, p_email, p_phone, p_address, p_city, p_state);
+
+    INSERT INTO patients (full_name, email, phone, address, city, state)
+    VALUES (p_full_name, p_email, p_phone, p_address, p_city, p_state);
+END$$
+
+CREATE PROCEDURE book_appointment (
+    IN p_patient_id INT,
+    IN p_doctor_id INT,
+    IN p_date DATE,
+    IN p_time TIME,
+    IN p_reason VARCHAR(255)
+)
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM appointments
+        WHERE doctor_id = p_doctor_id
+          AND appointment_date = p_date
+          AND appointment_time = p_time
+          AND status <> 'Cancelled'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'That doctor already has an appointment at this time';
+    END IF;
+
+    INSERT INTO appointments (patient_id, doctor_id, appointment_date, appointment_time, status, reason)
+    VALUES (p_patient_id, p_doctor_id, p_date, p_time, 'Scheduled', p_reason);
+END$$
+
+CREATE PROCEDURE submit_insurance_application (
+    IN p_full_name VARCHAR(120),
+    IN p_email VARCHAR(120),
+    IN p_phone VARCHAR(20),
+    IN p_address VARCHAR(255),
+    IN p_dob DATE,
+    IN p_insurance_type VARCHAR(100),
+    IN p_medical_history TEXT
+)
+BEGIN
+    INSERT INTO insurance_applications
+        (fullName, email, phone, address, dob, insuranceType, medicalHistory, status)
+    VALUES
+        (p_full_name, p_email, p_phone, p_address, p_dob, p_insurance_type, p_medical_history, 'Pending');
+
+    INSERT INTO patientinfodetails
+        (fullName, email, phone, address, dob, insuranceType, medicalHistory)
+    VALUES
+        (p_full_name, p_email, p_phone, p_address, p_dob, p_insurance_type, p_medical_history);
+END$$
+
+CREATE PROCEDURE submit_claim (
+    IN p_application_id INT,
+    IN p_amount DECIMAL(10, 2),
+    IN p_claim_date DATE,
+    IN p_diagnosis VARCHAR(255)
+)
+BEGIN
+    IF p_amount <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Claim amount must be greater than zero';
+    END IF;
+
+    INSERT INTO insurance_claims (application_id, claim_amount, claim_date, diagnosis, claim_status)
+    VALUES (p_application_id, p_amount, p_claim_date, p_diagnosis, 'Submitted');
+END$$
+
+CREATE PROCEDURE search_doctors (IN p_keyword VARCHAR(100))
+BEGIN
+    SELECT
+        d.doctor_id,
+        d.full_name,
+        d.specialization,
+        dep.department_name,
+        d.consultation_fee,
+        d.available_days
+    FROM doctors d
+    LEFT JOIN departments dep ON dep.department_id = d.department_id
+    WHERE d.full_name LIKE CONCAT('%', p_keyword, '%')
+       OR d.specialization LIKE CONCAT('%', p_keyword, '%')
+       OR dep.department_name LIKE CONCAT('%', p_keyword, '%')
+    ORDER BY d.full_name;
+END$$
+
+CREATE FUNCTION doctor_appointment_count (p_doctor_id INT)
+RETURNS INT
+DETERMINISTIC
+READS SQL DATA
+BEGIN
+    DECLARE v_count INT;
+    SELECT COUNT(*) INTO v_count
+    FROM appointments
+    WHERE doctor_id = p_doctor_id
+      AND status <> 'Cancelled';
+    RETURN v_count;
+END$$
+
+CREATE TRIGGER prescriptions_reduce_stock
+AFTER INSERT ON prescriptions
+FOR EACH ROW
+BEGIN
+    UPDATE medicines
+    SET stock_qty = stock_qty - 1
+    WHERE medicine_id = NEW.medicine_id
+      AND stock_qty > 0;
+END$$
+
+CREATE TRIGGER claims_require_application
+BEFORE INSERT ON insurance_claims
+FOR EACH ROW
+BEGIN
+    IF NEW.application_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM insurance_applications WHERE application_id = NEW.application_id
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Insurance application does not exist';
+    END IF;
+END$$
+
+DELIMITER ;
