@@ -1,45 +1,46 @@
 <?php
-// Database connection settings
-$servername = "localhost";
-$username = "root";  // Default XAMPP username
-$password = "";      // Default XAMPP password
-$dbname = "claiminsurance";  // Your database name
+include 'db_connection.php';
 
-// Create connection
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-// Check connection
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-} else {
-    echo "Connected successfully.";
+if ($_SERVER["REQUEST_METHOD"] !== "POST") {
+    header("Location: insurance_form.html");
+    exit();
 }
 
-// Get form data
-$fullName = $_POST['fullName'];
-$email = $_POST['email'];
-$phone = $_POST['phone'];
-$address = $_POST['address'];
-$dob = $_POST['dob'];
-$insuranceType = $_POST['insuranceType'];
-$medicalHistory = $_POST['medicalHistory'];
+$fullName = trim($_POST['fullName'] ?? '');
+$email = trim($_POST['email'] ?? '');
+$phone = trim($_POST['phone'] ?? '');
+$address = trim($_POST['address'] ?? '');
+$dob = $_POST['dob'] ?? null;
+$insuranceType = trim($_POST['insuranceType'] ?? '');
+$medicalHistory = trim($_POST['medicalHistory'] ?? '');
 
-// Check if the connection is still alive
-if (!$conn->ping()) {
-    die("MySQL server has gone away. Please try again.");
+$stmt = $conn->prepare(
+    "INSERT INTO patientinfodetails
+        (fullName, email, phone, address, dob, insuranceType, medicalHistory)
+     VALUES (?, ?, ?, ?, ?, ?, ?)"
+);
+
+if (!$stmt) {
+    die("Prepare failed: " . $conn->error);
 }
 
-// Prepare the SQL query
-$sql = "INSERT INTO patientinfodetails (fullName, email, phone, address, dob, insuranceType, medicalHistory)
-        VALUES ('$fullName', '$email', '$phone', '$address', '$dob', '$insuranceType', '$medicalHistory')";
+$stmt->bind_param(
+    "sssssss",
+    $fullName,
+    $email,
+    $phone,
+    $address,
+    $dob,
+    $insuranceType,
+    $medicalHistory
+);
 
-// Execute the query
-if ($conn->query($sql) === TRUE) {
+if ($stmt->execute()) {
     echo "New record created successfully";
 } else {
-    echo "Error: " . $sql . "<br>" . $conn->error;
+    echo "Error: " . $stmt->error;
 }
 
-// Close the connection
+$stmt->close();
 $conn->close();
 ?>
